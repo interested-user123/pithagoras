@@ -426,6 +426,7 @@ const de: Locale = {
     "Sub-chat: open its chat": "Unterchat: seinen Chat öffnen",
     "interrupted — send a message to resume": "unterbrochen — schick eine Nachricht, um fortzufahren",
     "Load earlier messages": "Frühere Nachrichten laden",
+    "Your messages": "Deine Nachrichten",
     "Give pi a task.": "Gib pi eine Aufgabe.",
     "You can close this tab — it keeps working.": "Du kannst diesen Tab schließen — er arbeitet weiter.",
     "{n} pictures": { one: "{n} Bild", other: "{n} Bilder" },

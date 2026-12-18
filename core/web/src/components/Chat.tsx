@@ -11,6 +11,7 @@ import { mentionsCommand } from "../status-commands";
 import { useBackground } from "../use-background";
 import { useWorkPanels } from "../use-work-panels";
 import { useFollowBottom } from "../use-follow-bottom";
+import { PromptNav, type NavPrompt } from "./PromptNav";
 import { VoiceControl } from "./VoiceControl";
 import { DictationButton, DictationStrip } from "./Dictation";
 import { insertAtCaret } from "../dictation";
@@ -1236,6 +1237,17 @@ export function Chat({
     changeInput(`${trigger}${c.name} `);
   };
 
+  // What you sent, for the strip at the side of a long chat (PromptNav).
+  const navPrompts = useMemo<NavPrompt[]>(
+    () =>
+      items.flatMap((it) =>
+        it.kind === "user" && !it.queued && !it.unsent && splitContext(it.text).text.trim()
+          ? [{ id: it.id, text: splitContext(it.text).text.trim().split("\n")[0] }]
+          : [],
+      ),
+    [items],
+  );
+
   useLayoutEffect(() => {
     // Stay at the end while the agent writes — unless you scrolled up to read,
     // which new output must not undo. Something you just said, and the first
@@ -1907,7 +1919,7 @@ export function Chat({
       <div ref={body} className={voiceMode ? "hidden" : "chat-body relative flex min-h-0 flex-1 flex-row"}>
       {placeAside("left")}
       {/* No narrower than 320px beside panels at a side: they give way instead (see placeAside). */}
-      <div ref={column} className={`chat-column flex min-h-0 min-w-0 flex-1 flex-col ${groupAt("left") || groupAt("right") ? "md:min-w-[320px]" : ""}`}>
+      <div ref={column} className={`chat-column relative flex min-h-0 min-w-0 flex-1 flex-col ${groupAt("left") || groupAt("right") ? "md:min-w-[320px]" : ""}`}>
       <div
         ref={scroller.attach}
         onScroll={scroller.onScroll}
@@ -2004,6 +2016,7 @@ export function Chat({
           {!loading && running && phase && !statusShownElsewhere && <StatusIndicator phase={phase} />}
         </div>
       </div>
+      {!loading && <PromptNav prompts={navPrompts} box={scroller.ref} />}
 
       {!loading && asking && (
         <div className="px-4 pt-2 sm:px-6">
