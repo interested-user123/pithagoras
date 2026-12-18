@@ -32,6 +32,7 @@ import {
   LuUsers,
 } from "react-icons/lu";
 import { api, EXTENSIONS_CHANGED, SIGNED_OUT, type ExtensionInfo, type GlobalSettings, type ReportTarget, type ReportTo } from "../api";
+import { usePromptNavSmall } from "../use-prompt-nav-small";
 import { ChannelsPanel } from "./ChannelsPanel";
 import { SkillsPanel } from "./SkillsPanel";
 import { McpPanel } from "./McpPanel";
@@ -674,6 +675,19 @@ function Animations() {
   );
 }
 
+/** The strip of your messages at the side of a long chat, on a narrow screen too. */
+function PromptNavSmall() {
+  const [on, setOn] = usePromptNavSmall();
+  return (
+    <SwitchRow
+      title={t("Message strip on small screens")}
+      detail={t("A long chat shows a strip at its side with one mark per message you sent; tap it to jump to one. On a wide screen it is always there. On a phone it lies over the messages, so it is off there unless you turn it on.")}
+      on={on}
+      onChange={setOn}
+    />
+  );
+}
+
 /**
  * What a command starts with in the message box: "/" until another is picked.
  *
@@ -879,6 +893,9 @@ function BrowserPanel({ onError }: { onError: (e: string) => void }) {
       </Section>
       <Section title={t("Animations")}>
         <Animations />
+      </Section>
+      <Section title={t("Long chats")}>
+        <PromptNavSmall />
       </Section>
       <Section title={t("Language")} hint={t("The portal's own words. What the agent writes is up to the agent.")}>
         <LanguagePicker />

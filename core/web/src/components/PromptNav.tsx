@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { t } from "../i18n";
+import { usePromptNavSmall } from "../use-prompt-nav-small";
 
 export interface NavPrompt {
   id: string;
@@ -13,10 +14,12 @@ const rowOf = (box: HTMLElement, id: string) => box.querySelector<HTMLElement>(`
  * A strip at the side of a long chat, one mark per message you sent: the one you are reading under is lit.
  * Pointing at it (or tapping it, on a phone) opens the list of those messages; picking one scrolls the chat to it.
  * Drawn from two messages on; scrolling there is a scroll of your own, so the chat stops following the end.
+ * Below the `md` width only when turned on in Settings (usePromptNavSmall): there it sits over the messages.
  */
 export function PromptNav({ prompts, box }: { prompts: NavPrompt[]; box: RefObject<HTMLElement | null> }) {
   const [at, setAt] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [small] = usePromptNavSmall();
 
   useEffect(() => {
     const el = box.current;
@@ -50,7 +53,7 @@ export function PromptNav({ prompts, box }: { prompts: NavPrompt[]; box: RefObje
     <nav
       aria-label={t("Your messages")}
       data-prompt-nav=""
-      className="absolute right-1 top-1/2 z-20 -translate-y-1/2"
+      className={`absolute right-1 top-1/2 z-20 -translate-y-1/2${small ? "" : " hidden md:block"}`}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
