@@ -61,6 +61,20 @@ test.describe('with a mouse', () => {
     expect((await lit()).filter(Boolean)).toHaveLength(1);
   });
 
+  test('the message marked is the one whose part of the chat is at the top of what is seen', async ({ page }) => {
+    await open(page);
+    const lit = () => nav(page).locator('[data-mark]').evaluateAll((ms) => ms.map((m) => m.classList.contains('bg-accent')).lastIndexOf(true));
+    // Question 7 starts a little below the top: what is read there is still the answer to Question 6.
+    await scroller(page).evaluate((el) => {
+      const row = [...el.querySelectorAll<HTMLElement>('[data-key]')].find((r) => r.textContent?.startsWith('Question 7:'))!;
+      el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 60;
+    });
+    await expect.poll(lit).toBe(6);
+    // Scrolled on until it is at the top: now it is Question 7.
+    await scroller(page).evaluate((el) => (el.scrollTop += 60));
+    await expect.poll(lit).toBe(7);
+  });
+
   test('a mark that moves on by more than one lights up those it passes, in turn', async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 1400 });
     await open(page, { animations: 'on' });
