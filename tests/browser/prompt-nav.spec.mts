@@ -1,0 +1,108 @@
+import { type Page } from '@playwright/test';
+import { test, expect } from './portal-mock';
+
+// The strip of your messages at the side of a long chat (PromptNav): pointed at with a mouse, and held with a finger.
+
+const scroller = (page: Page) => page.locator('.chat-list').locator('..');
+const scrollTop = (page: Page) => scroller(page).evaluate((el) => el.scrollTop);
+const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const nav = (page: Page) => page.locator('[data-prompt-nav]');
+const loupe = (page: Page) => page.locator('[data-prompt-nav-loupe]');
+/** Waits until a jump has come to rest. */
+async function settled(page: Page) {
+  let was = -1;
+  let now = await scrollTop(page);
+  while (was !== now) {
+    was = now;
+    await page.waitForTimeout(150);
+    now = await scrollTop(page);
+  }
+}
+/** How far below the top of the chat the row of a message starts, in px, once a jump has come to rest. */
+async function rowTop(page: Page, text: string) {
+  await settled(page);
+  return page.evaluate((t) => {
+    const box = document.querySelector('.chat-list')!.parentElement!;
+    const row = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((r) => r.textContent?.startsWith(t))!;
+    return row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  }, text);
+}
+/** The middle of each mark of the strip, as [x, y] on the page: the first is the opening message, then Question 1, 2, … */
+const marks = (page: Page) => nav(page).locator('[data-mark]').evaluateAll((ms) => ms.map((m) => { const b = m.getBoundingClientRect(); return [b.right - 2, b.top + b.height / 2]; }));
+
+async function open(page: Page, store: Record<string, string> = {}) {
+  await page.addInitScript((s) => { localStorage.setItem('animations', 'off'); for (const k in s) localStorage.setItem(k, s[k]); }, store);
+  await page.goto('/tests/chat.html?phase=reasoning&turns=10');
+  await expect(page.getByText('And the last one?')).toBeVisible();
+  await expect(nav(page)).toBeVisible();
+  await frames(page);
+}
+
+test.describe('with a mouse', () => {
+  test.beforeEach(async ({ page }) => page.setViewportSize({ width: 1100, height: 700 }));
+
+  test('pointing at the strip lists every message, as wide as Settings says, and a click jumps to one', async ({ page }) => {
+    await open(page, { 'pithagoras.promptNavWidth': '240' });
+    await nav(page).hover();
+    const list = nav(page).locator('ul');
+    await expect(list.getByRole('button')).toHaveCount(12);
+    expect(Math.round((await list.boundingBox())!.width)).toBe(240);
+    await list.getByRole('button', { name: /^Question 3:/ }).click();
+    expect(Math.abs((await rowTop(page, 'Question 3:')) - 12)).toBeLessThanOrEqual(2);
+  });
+
+  test('with only the one pointed at, a mark shows just its message', async ({ page }) => {
+    await open(page, { 'pithagoras.promptNavOne': '1' });
+    await nav(page).getByRole('button', { name: /^Question 3:/ }).hover();
+    await expect(nav(page).getByText(/^Question 3:/)).toBeVisible();
+    await expect(nav(page).getByText(/^Question 4:/)).toHaveCount(0);
+  });
+});
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true });
+  test.beforeEach(async ({ page }) => page.setViewportSize({ width: 390, height: 760 }));
+
+  async function finger(page: Page) {
+    const cdp = await page.context().newCDPSession(page);
+    return (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  }
+
+  test('held, a loupe shows the message under the finger, and letting go jumps there', async ({ page }) => {
+    await open(page, { 'pithagoras.promptNavSmall': '1' });
+    const m = await marks(page);
+    const touch = await finger(page);
+    await touch('touchStart', m[8][0], m[8][1]);
+    await frames(page);
+    await expect(loupe(page)).toContainText('Question 8:');
+    await touch('touchMove', m[3][0], m[3][1]);
+    await frames(page);
+    await expect(loupe(page)).toContainText('Question 3:');
+    await touch('touchEnd');
+    await expect(loupe(page)).toHaveCount(0);
+    expect(Math.abs((await rowTop(page, 'Question 3:')) - 12)).toBeLessThanOrEqual(2);
+  });
+
+  test('off the strip the loupe goes, and letting go there jumps nowhere', async ({ page }) => {
+    await open(page, { 'pithagoras.promptNavSmall': '1' });
+    const m = await marks(page);
+    const touch = await finger(page);
+    const before = await scrollTop(page);
+    await touch('touchStart', m[8][0], m[8][1]);
+    await frames(page);
+    await expect(loupe(page)).toBeVisible();
+    await touch('touchMove', m[0][0], m[0][1] - 150);
+    await frames(page);
+    await expect(loupe(page)).toHaveCount(0);
+    await touch('touchMove', m[5][0], m[5][1]);
+    await frames(page);
+    await expect(loupe(page)).toContainText('Question 5:');
+    await touch('touchMove', m[11][0], m[11][1] + 150);
+    await frames(page);
+    await expect(loupe(page)).toHaveCount(0);
+    await touch('touchEnd');
+    await page.waitForTimeout(400);
+    expect(await scrollTop(page)).toBe(before);
+  });
+});

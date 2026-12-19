@@ -33,6 +33,7 @@ import {
 } from "react-icons/lu";
 import { api, EXTENSIONS_CHANGED, SIGNED_OUT, type ExtensionInfo, type GlobalSettings, type ReportTarget, type ReportTo } from "../api";
 import { usePromptNavSmall } from "../use-prompt-nav-small";
+import { NAV_WIDTH, usePromptNavLook } from "../use-prompt-nav-look";
 import { ChannelsPanel } from "./ChannelsPanel";
 import { SkillsPanel } from "./SkillsPanel";
 import { McpPanel } from "./McpPanel";
@@ -681,10 +682,41 @@ function PromptNavSmall() {
   return (
     <SwitchRow
       title={t("Message strip on small screens")}
-      detail={t("A long chat shows a strip at its side with one mark per message you sent; tap it to jump to one. On a wide screen it is always there. On a phone it lies over the messages, so it is off there unless you turn it on.")}
+      detail={t("A long chat shows a strip at its side with one mark per message you sent. Hold a finger on it and a loupe shows the message under it; let go to jump there. On a wide screen it is always there. On a phone it lies over the messages, so it is off there unless you turn it on.")}
       on={on}
       onChange={setOn}
     />
+  );
+}
+
+/** How the strip of your messages opens where there is a pointer: how wide, and one message or all of them. */
+function PromptNavLook() {
+  const { width, one, setWidth, setOne } = usePromptNavLook();
+  return (
+    <>
+      <SwitchRow
+        title={t("Show only the message you point at")}
+        detail={t("Pointing at a mark of the strip shows just that message beside it. Off, pointing at the strip opens the list of all of them. On a touch screen a tap always opens the whole list.")}
+        on={one}
+        onChange={setOne}
+      />
+      <div className="rounded-xl border border-line bg-raised/40 p-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-sm text-fg">{t("Width of the strip's text")}</span>
+          <span className="tabular-nums text-xs text-fg">{width} px</span>
+        </div>
+        <input
+          type="range"
+          min={NAV_WIDTH.min}
+          max={NAV_WIDTH.max}
+          step={NAV_WIDTH.step}
+          value={width}
+          onChange={(e) => setWidth(Number(e.target.value))}
+          aria-label={t("Width of the strip's text")}
+          className="mt-2 h-1 w-full cursor-pointer appearance-none rounded-full bg-raised accent-accent"
+        />
+      </div>
+    </>
   );
 }
 
@@ -896,6 +928,7 @@ function BrowserPanel({ onError }: { onError: (e: string) => void }) {
       </Section>
       <Section title={t("Long chats")}>
         <PromptNavSmall />
+        <PromptNavLook />
       </Section>
       <Section title={t("Language")} hint={t("The portal's own words. What the agent writes is up to the agent.")}>
         <LanguagePicker />
