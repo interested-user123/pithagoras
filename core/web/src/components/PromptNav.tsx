@@ -89,6 +89,26 @@ export function PromptNav({ prompts, box, reveal }: {
     };
   }, [box, prompts]);
 
+  // The mark moving on by more than one: those it passes light up in turn, briefly, so that none looks skipped.
+  const atWas = useRef<string | null>(null);
+  useEffect(() => {
+    const was = atWas.current;
+    atWas.current = at;
+    const marks = strip.current?.querySelectorAll<HTMLElement>("[data-mark]");
+    if (!was || !at || !marks || !fancy()) return;
+    const from = prompts.findIndex((p) => p.id === was);
+    const to = prompts.findIndex((p) => p.id === at);
+    if (from < 0 || to < 0 || Math.abs(to - from) < 2) return;
+    const accent = `rgb(${getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()})`;
+    const passed = Math.abs(to - from) - 1;
+    // However far it goes, the sweep is over in about a third of a second.
+    const step = Math.min(45, 300 / passed);
+    for (let k = 1; k <= passed; k++) {
+      const m = marks[from + Math.sign(to - from) * k];
+      m?.animate([{ backgroundColor: accent, width: "14px", offset: 0.3 }], { duration: 260, delay: (k - 1) * step, easing: "ease-out" });
+    }
+  }, [at, prompts]);
+
   // The chat scrolled to a message's row: at the top of what is seen of it.
   const jump = (id: string, smooth = true) => {
     const el = box.current;

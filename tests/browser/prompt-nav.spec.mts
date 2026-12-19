@@ -61,6 +61,22 @@ test.describe('with a mouse', () => {
     expect((await lit()).filter(Boolean)).toHaveLength(1);
   });
 
+  test('a mark that moves on by more than one lights up those it passes, in turn', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 1400 });
+    await open(page, { animations: 'on' });
+    await settled(page);
+    const lit = () => nav(page).locator('[data-mark]').evaluateAll((ms) => ms.map((m) => m.classList.contains('bg-accent')).lastIndexOf(true));
+    // A little above the end, where the message before the last is marked; then back at the end.
+    await scroller(page).evaluate((el) => (el.scrollTop -= 150));
+    await expect.poll(lit).toBeLessThan(10);
+    const from = await lit();
+    await scroller(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+    const lighting = await nav(page).locator('[data-mark]').evaluateAll((ms) =>
+      ms.flatMap((m, i) => (m.getAnimations().some((a) => !(a instanceof CSSTransition)) ? [i] : [])));
+    expect(lighting).toEqual(Array.from({ length: 10 - from }, (_, k) => from + 1 + k));
+    await expect.poll(lit).toBe(11);
+  });
+
   test('a message above what is drawn of a long chat is drawn, and then jumped to', async ({ page }) => {
     await open(page, {}, 40);
     // Only the end of the chat is drawn at first: the first question has no row yet.
