@@ -51,6 +51,16 @@ test.describe('with a mouse', () => {
     expect(Math.abs((await rowTop(page, 'Question 3:')) - 12)).toBeLessThanOrEqual(2);
   });
 
+  test('at the end of the chat the last message is the one marked, wherever it starts', async ({ page }) => {
+    // Tall, so that the last message starts below the upper third of the chat.
+    await page.setViewportSize({ width: 1100, height: 1400 });
+    await open(page);
+    await settled(page);
+    const lit = () => nav(page).locator('[data-mark]').evaluateAll((ms) => ms.map((m) => m.classList.contains('bg-accent')));
+    await expect.poll(async () => (await lit()).lastIndexOf(true)).toBe(11);
+    expect((await lit()).filter(Boolean)).toHaveLength(1);
+  });
+
   test('a message above what is drawn of a long chat is drawn, and then jumped to', async ({ page }) => {
     await open(page, {}, 40);
     // Only the end of the chat is drawn at first: the first question has no row yet.

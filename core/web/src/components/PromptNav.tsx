@@ -67,8 +67,10 @@ export function PromptNav({ prompts, box, reveal }: {
     const el = box.current;
     if (!el) return;
     const look = () => {
-      // The message whose row starts above the upper third of the window is the one being read.
-      const line = seenTop(el) + el.clientHeight / 3;
+      // The message whose row starts above the upper third of the window is the one being read; at the end of
+      // the chat, the last one in sight, which may start lower down and can be scrolled no higher.
+      const end = el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
+      const line = seenTop(el) + (end ? el.clientHeight : el.clientHeight / 3);
       let current: string | null = null;
       for (const p of prompts) {
         const row = rowOf(el, p.id);
