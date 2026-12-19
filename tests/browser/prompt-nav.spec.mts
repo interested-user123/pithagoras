@@ -30,9 +30,9 @@ async function rowTop(page: Page, text: string) {
 /** The middle of each mark of the strip, as [x, y] on the page: the first is the opening message, then Question 1, 2, … */
 const marks = (page: Page) => nav(page).locator('[data-mark]').evaluateAll((ms) => ms.map((m) => { const b = m.getBoundingClientRect(); return [b.right - 2, b.top + b.height / 2]; }));
 
-async function open(page: Page, store: Record<string, string> = {}) {
+async function open(page: Page, store: Record<string, string> = {}, turns = 10) {
   await page.addInitScript((s) => { localStorage.setItem('animations', 'off'); for (const k in s) localStorage.setItem(k, s[k]); }, store);
-  await page.goto('/tests/chat.html?phase=reasoning&turns=10');
+  await page.goto(`/tests/chat.html?phase=reasoning&turns=${turns}`);
   await expect(page.getByText('And the last one?')).toBeVisible();
   await expect(nav(page)).toBeVisible();
   await frames(page);
@@ -49,6 +49,23 @@ test.describe('with a mouse', () => {
     expect(Math.round((await list.boundingBox())!.width)).toBe(240);
     await list.getByRole('button', { name: /^Question 3:/ }).click();
     expect(Math.abs((await rowTop(page, 'Question 3:')) - 12)).toBeLessThanOrEqual(2);
+  });
+
+  test('a message above what is drawn of a long chat is drawn, and then jumped to', async ({ page }) => {
+    await open(page, {}, 40);
+    // Only the end of the chat is drawn at first: the first question has no row yet.
+    await expect(page.locator('[data-key]', { hasText: /^Question 1:/ })).toHaveCount(0);
+    await nav(page).hover();
+    await nav(page).locator('ul').getByRole('button', { name: /^Question 1:/ }).click();
+    await expect(page.locator('[data-key]', { hasText: /^Question 1:/ })).toHaveCount(1);
+    expect(Math.abs((await rowTop(page, 'Question 1:')) - 12)).toBeLessThanOrEqual(2);
+  });
+
+  test('the keyboard opens the list too', async ({ page }) => {
+    await open(page);
+    await nav(page).getByRole('button', { name: 'Your messages' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(nav(page).locator('ul').getByRole('button')).toHaveCount(12);
   });
 
   test('with only the one pointed at, a mark shows just its message', async ({ page }) => {

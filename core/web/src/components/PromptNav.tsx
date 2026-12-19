@@ -40,14 +40,22 @@ const fingerFirst = () => typeof matchMedia === "function" && matchMedia("(point
  *   Off the strip the loupe goes, and letting go there jumps nowhere; back on it, it comes back.
  * Below the `md` width only when turned on in Settings (usePromptNavSmall).
  */
-export function PromptNav({ prompts, box }: { prompts: NavPrompt[]; box: RefObject<HTMLElement | null> }) {
+export function PromptNav({ prompts, box, reveal }: {
+  prompts: NavPrompt[];
+  box: RefObject<HTMLElement | null>;
+  /** Draws the chat from this message on, where it is not drawn yet (a long chat draws only its end at first). */
+  reveal?: (id: string) => void;
+}) {
   const [at, setAt] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
   const [held, setHeld] = useState<Held | null>(null);
   const [showing, setShowing] = useState(0);
   const [leaving, setLeaving] = useState<Held | null>(null);
-  const strip = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLElement | null>(null);
+  // A message to jump to once it is drawn (see go), and whether the last press on the strip was a finger's.
+  const wanted = useRef<string | null>(null);
+  const tapped = useRef(false);
   // A finger on the strip, and the loupe it shows (see hold).
   const touching = useRef<{ marks: number[]; x: number; y: number; frame: number } | null>(null);
   const shown = useRef<Held | null>(null);
@@ -70,18 +78,43 @@ export function PromptNav({ prompts, box }: { prompts: NavPrompt[]; box: RefObje
     };
     look();
     el.addEventListener("scroll", look, { passive: true });
-    return () => el.removeEventListener("scroll", look);
+    // Also when the chat changes size: shown again after voice mode hid it, or the window made wider.
+    const sized = typeof ResizeObserver === "function" ? new ResizeObserver(look) : null;
+    sized?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", look);
+      sized?.disconnect();
+    };
   }, [box, prompts]);
+
+  // The chat scrolled to a message's row: at the top of what is seen of it.
+  const jump = (id: string, smooth = true) => {
+    const el = box.current;
+    const row = el && rowOf(el, id);
+    if (!el || !row) return;
+    el.scrollTo({ top: el.scrollTop + row.getBoundingClientRect().top - seenTop(el) - 12, behavior: smooth ? "smooth" : "instant" });
+  };
+
+  // A message asked for before it was drawn: jumped to once it is, after the chat has placed what it drew above.
+  useLayoutEffect(() => {
+    const id = wanted.current;
+    const el = box.current;
+    if (!id || !el || !rowOf(el, id)) return;
+    wanted.current = null;
+    // At once: a smooth scroll over what was just drawn is taken back by the chat staying at its end.
+    requestAnimationFrame(() => jump(id, false));
+  });
 
   if (prompts.length < 2) return null;
 
   const go = (id: string) => {
-    const el = box.current;
-    const row = el && rowOf(el, id);
-    if (!el || !row) return;
-    el.scrollTo({ top: el.scrollTop + row.getBoundingClientRect().top - seenTop(el) - 12, behavior: "smooth" });
     setOpen(false);
     setHover(null);
+    const el = box.current;
+    if (el && rowOf(el, id)) return jump(id);
+    // Above what is drawn of a long chat: drawn first, then jumped to.
+    wanted.current = id;
+    reveal?.(id);
   };
 
   // A finger: where it is along the strip, and which mark is nearest to it.
@@ -128,6 +161,7 @@ export function PromptNav({ prompts, box }: { prompts: NavPrompt[]; box: RefObje
 
   const hold = (e: ReactPointerEvent) => {
     if (!finger(e)) return;
+    tapped.current = true;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     setOpen(false);
@@ -146,6 +180,8 @@ export function PromptNav({ prompts, box }: { prompts: NavPrompt[]; box: RefObje
     if (!t) return;
     if (t.frame) cancelAnimationFrame(t.frame);
     touching.current = null;
+    // The click a finger's press may still bring is the loupe's; one that does not come forgets it.
+    setTimeout(() => (tapped.current = false), 400);
     const was = shown.current;
     if (was && e.type === "pointerup" && over(e.clientX, e.clientY)) go(prompts[was.i].id);
     show(null);
@@ -185,13 +221,13 @@ export function PromptNav({ prompts, box }: { prompts: NavPrompt[]; box: RefObje
       <nav aria-label={t("Your messages")} data-prompt-nav="" className={pos} onPointerLeave={() => setHover(null)}
         onPointerMove={slide} onPointerUp={letGo} onPointerCancel={letGo}>
         {loupe}
-        <div ref={strip} onPointerDown={hold}>
+        <div ref={(el) => void (strip.current = el)} onPointerDown={hold}>
           <ul className={`flex flex-col items-end py-1 ${wide ? "pl-3" : ""}`}>
             {prompts.map((p) => (
               <li key={p.id} className="relative">
                 <button
                   type="button"
-                  onClick={() => go(p.id)}
+                  onClick={() => (tapped.current ? (tapped.current = false) : go(p.id))}
                   onPointerEnter={(e) => pointing(e) && setHover(p.id)}
                   onFocus={() => setHover(p.id)}
                   onBlur={() => setHover(null)}
@@ -229,14 +265,18 @@ export function PromptNav({ prompts, box }: { prompts: NavPrompt[]; box: RefObje
             {prompts.map(entry)}
           </ul>
         )}
-        <div
-          ref={strip}
+        {/* A button, so that the keyboard opens the list too; a finger's press is the loupe's, not a click. */}
+        <button
+          type="button"
+          ref={(el) => void (strip.current = el)}
           onPointerDown={hold}
+          onClick={() => (tapped.current ? (tapped.current = false) : setOpen(true))}
+          aria-expanded={open}
           aria-label={t("Your messages")}
           className={`flex flex-col items-end gap-1.5 rounded-lg py-2 pr-1.5 transition hover:bg-fg/5 ${wide ? "pl-4" : "pl-1.5"}`}
         >
           {prompts.map((p, k) => <span key={p.id} data-mark="" className={mark(p.id === at || held?.i === k)} />)}
-        </div>
+        </button>
       </div>
     </nav>
   );

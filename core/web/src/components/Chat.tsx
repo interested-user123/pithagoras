@@ -1247,6 +1247,11 @@ export function Chat({
       ),
     [items],
   );
+  // One of them above what is drawn of a long chat: drawn from it on, so that the strip can jump to it.
+  const revealPrompt = (id: string) => {
+    const i = items.findIndex((it) => it.id === id);
+    if (i >= 0 && items.length - i > shown) setShown(items.length - i);
+  };
 
   useLayoutEffect(() => {
     // Stay at the end while the agent writes — unless you scrolled up to read,
@@ -2016,7 +2021,7 @@ export function Chat({
           {!loading && running && phase && !statusShownElsewhere && <StatusIndicator phase={phase} />}
         </div>
       </div>
-      {!loading && <PromptNav prompts={navPrompts} box={scroller.ref} />}
+      {!loading && <PromptNav prompts={navPrompts} box={scroller.ref} reveal={revealPrompt} />}
 
       {!loading && asking && (
         <div className="px-4 pt-2 sm:px-6">
