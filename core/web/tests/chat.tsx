@@ -157,6 +157,9 @@ if (phase === 'stream') events.push(
 // A long conversation whose replies each thought at length, and a model thinking now: `window.think(text)` adds to it.
 // `&turns=` for how many came before; enough of them are more than the chat draws at once.
 const turns = Number(new URLSearchParams(location.search).get('turns') ?? 6);
+// With &tail=N, the last question is followed by N messages of the agent's, as a long run of a subagent is: a long
+// chat draws only its end, which then holds none of the questions.
+const tail = Number(new URLSearchParams(location.search).get('tail') ?? 0);
 if (phase === 'reasoning') events.push(
   ...Array.from({ length: turns }, (_, i) => [
     // After the compaction a minute ago, and before the question being answered now.
@@ -168,6 +171,7 @@ if (phase === 'reasoning') events.push(
   ]).flat(),
   // With what a routine attached to it, folded away under a chip until opened.
   ev('portal_prompt', { message: `And the last one?<routine name="build">${Array.from({ length: 12 }, (_, j) => `Routine line ${j + 1}: check the bundle.`).join('\n')}</routine>` }, 6),
+  ...Array.from({ length: tail }, (_, j) => ev('message_end', { message: { role: 'assistant', content: [{ type: 'text', text: `Run, part ${j + 1}: it checks the next file.` }] } }, 6 - (j + 1) / (tail + 1))),
   ev('turn_start', {}, 5),
   ev('message_update', { streamId: 's', assistantMessageEvent: { type: 'thinking_delta', delta: 'The last step writes the bundle.' } }, 1),
 );

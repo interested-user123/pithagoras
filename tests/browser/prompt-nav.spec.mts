@@ -91,6 +91,17 @@ test.describe('with a mouse', () => {
     await expect.poll(lit).toBe(11);
   });
 
+  test('at the end of a long run, with none of the messages drawn, the last of them is the one marked', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('animations', 'off'));
+    await page.goto('/tests/chat.html?phase=reasoning&turns=10&tail=60');
+    await expect(page.getByText('Run, part 60:')).toBeVisible();
+    await frames(page);
+    // Only the end of the chat is drawn: none of the questions is.
+    await expect(page.locator('[data-key]', { hasText: /^(Question \d+:|And the last one\?)/ })).toHaveCount(0);
+    const lit = () => nav(page).locator('[data-mark]').evaluateAll((ms) => ms.map((m) => m.classList.contains('bg-accent')).lastIndexOf(true));
+    await expect.poll(lit).toBe(11);
+  });
+
   test('a message above what is drawn of a long chat is drawn, and then jumped to', async ({ page }) => {
     await open(page, {}, 40);
     // Only the end of the chat is drawn at first: the first question has no row yet.

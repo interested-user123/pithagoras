@@ -75,7 +75,9 @@ export function PromptNav({ prompts, box, reveal }: {
       let current: string | null = null;
       for (const p of prompts) {
         const row = rowOf(el, p.id);
-        if (row && row.getBoundingClientRect().top <= line) current = p.id;
+        // Not drawn: above what is drawn of a long chat (only its end is, at first), so above the line too. A
+        // long run after the last message can leave none of them drawn.
+        if (!row || row.getBoundingClientRect().top <= line) current = p.id;
       }
       setAt(current ?? prompts[0]?.id ?? null);
     };
