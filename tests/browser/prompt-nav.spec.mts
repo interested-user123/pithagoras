@@ -102,6 +102,27 @@ test.describe('with a mouse', () => {
     await expect.poll(lit).toBe(11);
   });
 
+  test('under the marks, the end of the chat is a click away, while it is out of sight', async ({ page }) => {
+    await open(page);
+    const end = nav(page).locator('[data-prompt-nav-end]');
+    const left = () => scroller(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    await expect(end).toBeDisabled();
+    await scroller(page).evaluate((el) => (el.scrollTop = 0));
+    await expect(end).toBeEnabled();
+    await end.click();
+    await expect.poll(left).toBeLessThanOrEqual(2);
+    await expect(end).toBeDisabled();
+  });
+
+  test('the list ends with the way to the end, while it is out of sight', async ({ page }) => {
+    await open(page);
+    await scroller(page).evaluate((el) => (el.scrollTop = 0));
+    await nav(page).hover();
+    const left = () => scroller(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    await nav(page).locator('ul').getByRole('button', { name: 'Latest output' }).click();
+    await expect.poll(left).toBeLessThanOrEqual(2);
+  });
+
   test('a message above what is drawn of a long chat is drawn, and then jumped to', async ({ page }) => {
     await open(page, {}, 40);
     // Only the end of the chat is drawn at first: the first question has no row yet.

@@ -2021,7 +2021,21 @@ export function Chat({
           {!loading && running && phase && !statusShownElsewhere && <StatusIndicator phase={phase} />}
         </div>
       </div>
-      {!loading && <PromptNav prompts={navPrompts} box={scroller.ref} reveal={revealPrompt} />}
+      {!loading && (
+        <PromptNav
+          prompts={navPrompts}
+          box={scroller.ref}
+          reveal={revealPrompt}
+          end={{
+            away: scroller.away,
+            label: running ? t("Latest output") : t("Jump to the end"),
+            go: () => {
+              reading.current = null;
+              scroller.follow(true);
+            },
+          }}
+        />
+      )}
 
       {!loading && asking && (
         <div className="px-4 pt-2 sm:px-6">

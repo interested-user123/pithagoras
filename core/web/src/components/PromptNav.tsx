@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { LuArrowDown } from "react-icons/lu";
 import { fancy } from "../motion";
 import { t } from "../i18n";
 import { usePromptNavSmall } from "../use-prompt-nav-small";
@@ -40,11 +41,16 @@ const fingerFirst = () => typeof matchMedia === "function" && matchMedia("(point
  *   Off the strip the loupe goes, and letting go there jumps nowhere; back on it, it comes back.
  * Below the `md` width only when turned on in Settings (usePromptNavSmall).
  */
-export function PromptNav({ prompts, box, reveal }: {
+export function PromptNav({ prompts, box, reveal, end }: {
   prompts: NavPrompt[];
   box: RefObject<HTMLElement | null>;
   /** Draws the chat from this message on, where it is not drawn yet (a long chat draws only its end at first). */
   reveal?: (id: string) => void;
+  /**
+   * The way back to the end of the chat, as the button above the composer offers it: under the last message, in
+   * the strip and its list too. `away` while the end is out of sight; `label` what that button says.
+   */
+  end?: { away: boolean; label: string; go: () => void };
 }) {
   const [at, setAt] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -227,6 +233,25 @@ export function PromptNav({ prompts, box, reveal }: {
   const pos = `absolute right-1 top-1/2 z-20 -translate-y-1/2 touch-none select-none${small ? "" : " hidden md:block"}`;
   const mark = (lit: boolean) => `block h-[2px] rounded-full transition-all ${lit ? "w-4 bg-accent" : "w-2.5 bg-fg/25"}`;
 
+  // Under the marks: the end of the chat, one click away, as from the button above the composer. There always,
+  // so the strip does not move; only while the end is out of sight can it be pressed.
+  const toEnd = end && (
+    <button
+      type="button"
+      data-prompt-nav-end=""
+      disabled={!end.away}
+      onClick={() => {
+        setOpen(false);
+        end.go();
+      }}
+      aria-label={end.label}
+      title={end.label}
+      className="mt-0.5 flex h-5 w-5 items-center justify-center self-end rounded-full text-fg-muted transition enabled:hover:bg-fg/5 enabled:hover:text-fg disabled:opacity-25"
+    >
+      <LuArrowDown aria-hidden className="h-3 w-3" />
+    </button>
+  );
+
   const entry = (p: NavPrompt) => (
     <li key={p.id}>
       <button
@@ -274,6 +299,7 @@ export function PromptNav({ prompts, box, reveal }: {
             ))}
           </ul>
         </div>
+        {toEnd}
       </nav>
     );
   }
@@ -288,6 +314,21 @@ export function PromptNav({ prompts, box, reveal }: {
         {open && (
           <ul style={{ width }} className="max-h-[45vh] overflow-y-auto rounded-lg bg-surface/85 p-0.5 text-[11px] leading-tight shadow-sm backdrop-blur">
             {prompts.map(entry)}
+            {end?.away && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    end.go();
+                  }}
+                  className="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-fg-muted transition hover:bg-fg/5 hover:text-fg"
+                >
+                  <LuArrowDown aria-hidden className="h-3 w-3 shrink-0" />
+                  {end.label}
+                </button>
+              </li>
+            )}
           </ul>
         )}
         {/* A button, so that the keyboard opens the list too; a finger's press is the loupe's, not a click. */}
@@ -303,6 +344,7 @@ export function PromptNav({ prompts, box, reveal }: {
           {prompts.map((p, k) => <span key={p.id} data-mark="" className={mark(p.id === at || held?.i === k)} />)}
         </button>
       </div>
+      {toEnd}
     </nav>
   );
 }
