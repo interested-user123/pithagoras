@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { LuArrowDown } from "react-icons/lu";
+import { LuArrowDownToLine } from "react-icons/lu";
 import { fancy } from "../motion";
 import { t } from "../i18n";
 import { usePromptNavSmall } from "../use-prompt-nav-small";
@@ -47,8 +47,8 @@ export function PromptNav({ prompts, box, reveal, end }: {
   /** Draws the chat from this message on, where it is not drawn yet (a long chat draws only its end at first). */
   reveal?: (id: string) => void;
   /**
-   * The way back to the end of the chat, as the button above the composer offers it: under the last message, in
-   * the strip and its list too. `away` while the end is out of sight; `label` what that button says.
+   * The way back to the end of the chat, as the button above the composer offers it: under the last message in
+   * the list beside the strip, while the end is out of sight (`away`). `label` is what that button says.
    */
   end?: { away: boolean; label: string; go: () => void };
 }) {
@@ -233,25 +233,6 @@ export function PromptNav({ prompts, box, reveal, end }: {
   const pos = `absolute right-1 top-1/2 z-20 -translate-y-1/2 touch-none select-none${small ? "" : " hidden md:block"}`;
   const mark = (lit: boolean) => `block h-[2px] rounded-full transition-all ${lit ? "w-4 bg-accent" : "w-2.5 bg-fg/25"}`;
 
-  // Under the marks: the end of the chat, one click away, as from the button above the composer. There always,
-  // so the strip does not move; only while the end is out of sight can it be pressed.
-  const toEnd = end && (
-    <button
-      type="button"
-      data-prompt-nav-end=""
-      disabled={!end.away}
-      onClick={() => {
-        setOpen(false);
-        end.go();
-      }}
-      aria-label={end.label}
-      title={end.label}
-      className="mt-0.5 flex h-5 w-5 items-center justify-center self-end rounded-full text-fg-muted transition enabled:hover:bg-fg/5 enabled:hover:text-fg disabled:opacity-25"
-    >
-      <LuArrowDown aria-hidden className="h-3 w-3" />
-    </button>
-  );
-
   const entry = (p: NavPrompt) => (
     <li key={p.id}>
       <button
@@ -299,7 +280,6 @@ export function PromptNav({ prompts, box, reveal, end }: {
             ))}
           </ul>
         </div>
-        {toEnd}
       </nav>
     );
   }
@@ -322,10 +302,12 @@ export function PromptNav({ prompts, box, reveal, end }: {
                     setOpen(false);
                     end.go();
                   }}
-                  className="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-fg-muted transition hover:bg-fg/5 hover:text-fg"
+                  data-prompt-nav-end=""
+                  aria-label={end.label}
+                  title={end.label}
+                  className="flex w-full justify-center rounded py-1 text-fg-muted transition hover:bg-fg/5 hover:text-fg"
                 >
-                  <LuArrowDown aria-hidden className="h-3 w-3 shrink-0" />
-                  {end.label}
+                  <LuArrowDownToLine aria-hidden className="h-3.5 w-3.5" />
                 </button>
               </li>
             )}
@@ -344,7 +326,6 @@ export function PromptNav({ prompts, box, reveal, end }: {
           {prompts.map((p, k) => <span key={p.id} data-mark="" className={mark(p.id === at || held?.i === k)} />)}
         </button>
       </div>
-      {toEnd}
     </nav>
   );
 }
