@@ -389,6 +389,15 @@ const de: Locale = {
     "Remove channel": "Kanal entfernen",
     "required": "erforderlich",
     "Cancel": "Abbrechen",
+    // components/Quotes.tsx
+    "From the agent's message": "Aus der Nachricht des Agenten",
+    "From your message": "Aus deiner Nachricht",
+    "Show where this is from": "Zeigen, woher das stammt",
+    "It is not on the page: further up, or no longer in the conversation.": "Die Stelle ist nicht auf der Seite: weiter oben oder nicht mehr in der Unterhaltung.",
+    "Reply to this passage": "Auf diese Stelle antworten",
+    "Reply to this passage…": "Auf diese Stelle antworten…",
+    "Remove this passage": "Diese Stelle entfernen",
+    "Reply": "Antworten",
     // components/Chat.tsx
     "extension": "Erweiterung",
     "prompt": "Prompt-Vorlage",

@@ -192,6 +192,15 @@ message instead of failing on the port. A socket left behind by a server that
 ended is replaced. This includes a server the agent starts from a chat with
 another `PORT`.
 
+## Reply to a passage
+
+Select words in one of the agent's messages, or in one of your own, and press **Reply** beside them. The passage
+waits over the message box with a box of its own for what you say to it. Pick as many as you like: they all go in one
+message, each with its reply, and what you type in the message box goes after them. Enter sends from any of the boxes.
+
+In the sent message each passage is a card; press it to go back to where it is from. The passages picked are kept with
+the chat until you send them, as what you have typed is.
+
 ## Keyboard shortcuts
 
 **Settings → Shortcuts** lists them, and the voice-mode ones can be changed —

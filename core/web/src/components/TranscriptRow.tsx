@@ -7,6 +7,7 @@ import { sentPictureId } from "../chat-pictures";
 import { splitFences, splitInlineCode } from "../code-fences";
 import { splitContext } from "../context-blocks";
 import { msg, t, tp, useLanguage } from "../i18n";
+import { plainQuotes, saysSomething, splitQuotes, withQuotes, type Quote } from "../quotes";
 import { ToolView } from "../extensions/ToolView";
 import type { Chat } from "../extensions/slots";
 import { isEnter, isEscape } from "../shortcuts";
@@ -18,6 +19,7 @@ import { CompactionMarker, ThinkingBlock, ToolCall } from "./ChatActivity";
 import { Markdown, type MarkdownProps } from "./Markdown";
 import { CallFiles } from "./CallFiles";
 import { QuestionRecord } from "./QuestionCard";
+import { QuoteCard, QuoteEditor } from "./Quotes";
 import { ReplyStatsLine } from "./ReplyStats";
 
 function ContextChip({ label, body }: { label: string; body: string }) {
@@ -100,6 +102,31 @@ function SaidText({ text }: { text: string }) {
             {splitInlineCode(part.text).map((piece, j) => (piece.code ? <code key={j} className="font-mono">{piece.text}</code> : piece.text))}
           </div>
         ),
+      )}
+    </div>
+  );
+}
+
+/**
+ * A sent message in its bubble: the passages it answers, each with what was said to it, then the rest of its words.
+ * `other`: somebody else wrote it, on a channel. What they typed as a passage is drawn as typed, as they must not be able
+ * to have words shown as the agent's.
+ */
+function SaidMessage({ message, other }: { message: string; other: boolean }) {
+  const { quotes, text } = useMemo(() => splitQuotes(message), [message]);
+  if (other || !quotes.length) return <SaidText text={message} />;
+  return (
+    <div className="space-y-2">
+      {quotes.map((quote, i) => (
+        <div key={i} className="space-y-1">
+          <QuoteCard quote={quote} />
+          {quote.reply && <SaidText text={quote.reply} />}
+        </div>
+      ))}
+      {text && (
+        <div className={saysSomething(quotes) ? "border-t border-fg/10 pt-2" : undefined}>
+          <SaidText text={text} />
+        </div>
       )}
     </div>
   );
@@ -196,6 +223,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   if (item.kind === "question") return item.state === "open" ? null : <QuestionRecord item={item} enter={enter} />;
   if (item.kind === "user") {
     const { text, blocks } = context!;
+    const other = blocks.some((b) => b.label === "Speaker");
     // Nothing but framing: the portal spoke, not a person. Drawing it as
     // a message bubble with no message in it reads as something broken.
     if (!text && !item.images) {
@@ -232,7 +260,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       return (
         <div data-key={item.id} className={`group flex flex-col items-end gap-1${enter}${mine}`}>
           <div className="max-w-[80%] rounded-2xl rounded-br-md border border-dashed border-accent/30 bg-accent/5 px-3.5 py-2 text-sm text-fg-muted">
-            {text && <SaidText text={text} />}
+            {text && <SaidMessage message={text} other={other} />}
             {item.images && <div className="mt-1 text-[11px] text-fg-subtle">{tp(item.images.length, "{n} picture", "{n} pictures")}</div>}
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-fg-subtle">
@@ -252,7 +280,7 @@ export const TranscriptRow = memo(function TranscriptRow({
                   : item.unsent === "restarted" ? t("Not sent — the portal restarted before the agent took it in") : t("Not sent — the run was stopped before the agent took it in")}
               </span>
             )}
-            {text && <CopyAction text={text} />}
+            {text && <CopyAction text={other ? text : plainQuotes(text)} />}
             {waits && (
               <>
                 <MessageAction label={t("Stop the run and send this message now")} onClick={() => void act.sendQueued(item.seq)}>
@@ -290,7 +318,7 @@ export const TranscriptRow = memo(function TranscriptRow({
               ))}
             </div>
           )}
-          {text && <SaidText text={text} />}
+          {text && <SaidMessage message={text} other={other} />}
           {blocks.length > 0 && (
             <div className="mt-1.5 flex flex-wrap justify-end gap-1">
               {blocks.map((b, i) => (
@@ -314,7 +342,7 @@ export const TranscriptRow = memo(function TranscriptRow({
           />
         )}
         <div className="flex items-center gap-0.5 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-          {text && <CopyAction text={text} />}
+          {text && <CopyAction text={other ? text : plainQuotes(text)} />}
           {last ? (
             // Retry: the same as editing without changing a word. After
             // a Stop this is what clears the half-finished answer out of
@@ -552,16 +580,17 @@ function MessageEditor({
   onSave: (text: string) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [value, setValue] = useState(initial);
+  const [{ quotes, text: value }, setEdited] = useState<{ quotes: readonly Quote[]; text: string }>(() => splitQuotes(initial));
   const [saving, setSaving] = useState(false);
-  const changed = value.trim() !== initial.trim();
-  const empty = !value.trim() && !hasImages;
+  const next = withQuotes(quotes, value.trim());
+  const changed = next !== initial.trim();
+  const empty = !value.trim() && !hasImages && !saysSomething(quotes);
 
   const save = async () => {
     if (empty || !changed || saving) return;
     setSaving(true);
     try {
-      await onSave(value.trim());
+      await onSave(next);
     } finally {
       setSaving(false);
     }
@@ -569,10 +598,11 @@ function MessageEditor({
 
   return (
     <div className="w-full max-w-[80%] rounded-2xl bg-accent/10 p-2 ring-1 ring-inset ring-accent/30">
+      <QuoteEditor quotes={quotes} onChange={(changed) => setEdited({ quotes: changed, text: value })} onEnter={() => void save()} onEscape={onCancel} />
       <textarea
         autoFocus
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => setEdited({ quotes, text: e.target.value })}
         onKeyDown={(e) => {
           if (isEscape(e)) onCancel();
           if (isEnter(e) && !e.shiftKey) {

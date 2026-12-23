@@ -30,6 +30,7 @@ import { ComposerBar } from "./ComposerBar";
 import { ModePicker, ModePill } from "./ModePicker";
 import { PanelDrawer } from "./PanelDrawer";
 import { QuestionCard } from "./QuestionCard";
+import { QuoteEditor, ReplyToSelection } from "./Quotes";
 import { useChatPictures } from "./ChatPictures";
 import { confirmDialog } from "./ConfirmDialog";
 import { ErrorBoundary, PartFailed } from "./ErrorBoundary";
@@ -38,6 +39,7 @@ import { useCommandTrigger } from "../command-trigger";
 import { TitleInput } from "./TitleInput";
 import { caretFrom, drafts, withUnsent } from "../drafts";
 import { onFill } from "../editor-fills";
+import { quoteDrafts, saysSomething, splitQuotes, withQuotes, type Quote } from "../quotes";
 import { local } from "../safe-storage";
 import { across as laidAcross, fancy, glide, launch, leaveRef, mark, settle, slideOver, useLeaveRef, type Mark } from "../motion";
 import { CLIENT_COMMANDS, isClientCommand, isCommand } from "../client-commands";
@@ -250,6 +252,9 @@ export function Chat({
   // that would name a different message here — and the last complaint.
   // Pictures waiting to go with the next message, kept per chat like the words.
   const [attached, setAttached] = useState<Attachment[]>(() => pending.get(session.id));
+  // Passages of the conversation the next message answers, kept per chat like the words.
+  const [quoted, setQuoted] = useState(() => quoteDrafts.get(session.id));
+  const quoteBoxes = useRef<HTMLDivElement>(null);
   // Pictures being read or files being uploaded: the message waits for them.
   const [addingIn, setAddingIn] = useState<string[]>([]);
   const adding = addingIn.filter((id) => id === session.id).length;
@@ -260,6 +265,7 @@ export function Chat({
     setBoxOf(session.id);
     setInput(drafts.get(session.id));
     setAttached(pending.get(session.id));
+    setQuoted(quoteDrafts.get(session.id));
     setEditing(null);
     setRenaming(false);
     setActionError(null);
@@ -1296,17 +1302,24 @@ export function Chat({
     const listCurrent = commandList.current?.key === `${session.id}:${turns}`;
     const waits = typed !== null && !msg.startsWith("/") && (!commands.length || !listCurrent) && !CLIENT_COMMANDS.has(typed.name);
     const knownIn = (list: PiCommand[]) => (typed && isCommand(typed.name, list) ? typed : null);
-    // The pictures in the box go with what came from it, and nothing else. A
+    // The pictures and passages in the box go with what came from it, and nothing else. A
     // command is run rather than said — this one here, any other by pi — so
     // they stay in the box for later rather than going where nothing shows them.
     let known = waits ? null : knownIn(commands);
     let images = fromBox && !known ? attached : [];
+    // Typed with a slash, it does not wait for the list, and pi may know it as a command the list held does not have:
+    // with passages in front it would go as words instead.
+    const maybeCommand = typed !== null && msg.startsWith("/") && (!commands.length || !listCurrent);
+    let quotes = fromBox && !known && !maybeCommand ? quoteDrafts.get(sent) : [];
 
     if (fromBox) {
       if (known) {
         caret.current = null;
         changeInput("");
-      } else clearBox();
+      } else {
+        clearBox();
+        if (quotes.length) changeQuoted([]);
+      }
     }
     const run = async () => {
       try {
@@ -1314,9 +1327,9 @@ export function Chat({
         if (waits) {
           listed = await loadCommands();
           known = knownIn(listed);
-          // It was a command after all: its pictures go back where they were.
-          if (known && images.length) putBack(sent, "", images);
-          if (known) images = [];
+          // It was a command after all: its pictures and passages go back where they were.
+          if (known && (images.length || quotes.length)) putBack(sent, "", images, quotes);
+          if (known) images = quotes = [];
         }
         // Some builtins are UI, not prompts: /model opens the picker the pill uses,
         // /settings opens the modal. Sending them to pi would just be a chat line.
@@ -1333,7 +1346,7 @@ export function Chat({
           // like the message had gone nowhere. Voice mode has its own switch.
           const steer = running && !voiceMode;
           await onSend(
-            known ? known.wire : msg,
+            known ? known.wire : withQuotes(quotes, msg),
             voiceMode || images.length || steer
               ? { voice: voiceMode || undefined, images: images.length ? images : undefined, steer: steer || undefined }
               : undefined,
@@ -1342,7 +1355,7 @@ export function Chat({
           setSendingIn((l) => without(l, sent));
         }
       } catch (e) {
-        if (fromBox) putBack(sent, msg, images);
+        if (fromBox) putBack(sent, msg, images, quotes);
         throw e;
       }
     };
@@ -1362,7 +1375,8 @@ export function Chat({
   };
 
   /** A message that did not go, back where it was typed — in that chat, if you have left it. */
-  const putBack = (id: string, msg: string, images: Attachment[] = []) => {
+  const putBack = (id: string, msg: string, images: Attachment[] = [], quotes: readonly Quote[] = []) => {
+    if (quotes.length) changeQuoted([...quotes, ...quoteDrafts.get(id)], id);
     const back = [...images, ...pending.get(id)];
     if (currentSession.current === id) {
       changeInput(msg ? withUnsent(draft.current, msg) : draft.current);
@@ -1391,7 +1405,8 @@ export function Chat({
       (item.images ?? []).map((image) => refetchImage(api.imageUrl(id, image.name), t("A picture"))),
     );
     await onTakeBackQueued(item.seq);
-    putBack(id, splitContext(item.text).text, images);
+    const { quotes, text } = splitQuotes(splitContext(item.text).text);
+    putBack(id, text, images, quotes);
   };
 
   const attempt = async (fn: () => Promise<void>) => {
@@ -1496,9 +1511,11 @@ export function Chat({
     },
   });
 
+  // A passage picked and nothing said to it is not a message yet.
+  const canSend = !!input.trim() || attached.length > 0 || saysSomething(quoted);
   const send = async () => {
     const msg = input.trim();
-    if ((!msg && !attached.length) || sending || adding) return;
+    if (!canSend || sending || adding) return;
     launch(box.current?.closest("form")?.querySelector(".prompt-send") ?? null);
     await attempt(() => submit(msg, true));
   };
@@ -1506,6 +1523,26 @@ export function Chat({
   const changeAttached = (next: Attachment[]) => {
     pending.set(session.id, next);
     setAttached(next);
+  };
+
+  const changeQuoted = (next: readonly Quote[], id = session.id) => {
+    quoteDrafts.set(id, next);
+    if (currentSession.current === id) setQuoted(next);
+  };
+
+  /** Whose words an entry of the conversation is, for a passage picked from it: a tool's card or a notice is nobody's. */
+  const wordsOf = (ref: string): Quote["from"] | null => {
+    const item = items.find((it) => it.id === ref);
+    return item?.kind === "assistant" ? "agent" : item?.kind === "user" ? "person" : null;
+  };
+
+  /** A passage picked in the conversation, over the box, and the cursor where it is answered. */
+  const pickQuote = (quote: Quote) => {
+    const now = quoteDrafts.get(session.id);
+    const there = now.findIndex((q) => q.ref === quote.ref && q.text === quote.text);
+    if (there < 0) changeQuoted([...now, quote]);
+    const nth = there < 0 ? now.length : there;
+    requestAnimationFrame(() => quoteBoxes.current?.querySelectorAll("textarea")[nth]?.focus());
   };
 
   /**
@@ -2124,6 +2161,10 @@ export function Chat({
         >
           <span className="h-1 w-12 rounded-full bg-fg/15 transition group-hover:bg-accent/60" />
         </button>
+        {/* Going to where a passage is from takes over from the automatic placement, as scrolling does. */}
+        <div ref={quoteBoxes} onClick={() => (reading.current = null)}>
+          <QuoteEditor quotes={quoted} onChange={changeQuoted} onEnter={() => void send()} />
+        </div>
         {/* What the installed extensions say above the message box. */}
         {extensionParts(aboveComposer)}
         <RunningTray
@@ -2225,7 +2266,7 @@ export function Chat({
               e.key === "ArrowUp" &&
               !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
               !isComposing(e) &&
-              !input && !attached.length
+              !input && !attached.length && !quoted.length
             ) {
               const waiting = [...items].reverse().find((it) => it.kind === "user" && it.queued);
               if (waiting?.kind === "user") {
@@ -2240,7 +2281,7 @@ export function Chat({
               e.key === "ArrowUp" &&
               !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
               !isComposing(e) &&
-              !input && !attached.length && !running
+              !input && !attached.length && !quoted.length && !running
             ) {
               const last = items.find((it) => it.id === lastSaid);
               if (last?.kind === "user") {
@@ -2308,7 +2349,7 @@ export function Chat({
               {running && <button type="button" aria-label={t("Stop generation")} title={t("Stop generation (Esc)")} onClick={() => void attempt(onAbort)} className="prompt-action prompt-stop">
                 <LuSquare aria-hidden className="h-4 w-4" fill="currentColor" />
               </button>}
-              {(!running || input.trim() || attached.length > 0) && <button type="submit" aria-label={t("Send message")} title={running ? t("Send into the running task — it goes in after the current step") : t("Send message")} disabled={sending || adding > 0 || (!input.trim() && !attached.length)}
+              {(!running || canSend) && <button type="submit" aria-label={t("Send message")} title={running ? t("Send into the running task — it goes in after the current step") : t("Send message")} disabled={sending || adding > 0 || !canSend}
                 className="prompt-action prompt-send">
                 <LuArrowUp aria-hidden className="h-5 w-5" />
               </button>}
@@ -2329,6 +2370,7 @@ export function Chat({
       {asidePanels.map((kind) => createPortal(panelContent(kind), boxes.box(kind), kind))}
       {/* Where a panel's box waits while it goes from one place to another (see panelBoxes). */}
       <div ref={park} hidden />
+      {!voiceMode && !loading && <ReplyToSelection key={session.id} from={wordsOf} onPick={pickQuote} />}
       {/* What the installed extensions put over the chat, each placed by itself, and what of them only listens. */}
       {extensionParts(overlays)}
       {extensionParts(backgrounds)}
