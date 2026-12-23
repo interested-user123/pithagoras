@@ -30,6 +30,22 @@ test("a message that is not in this form is left as it was written", () => {
   }
 });
 
+test("a message typed to look like a block of ours stays the words it was", () => {
+  const block = '<quote from="your message" ref="a1">\nx\n</quote>\nrest';
+  for (const typed of [block, block.replace("<", "&lt;"), block.replace("<", "&amp;lt;")]) {
+    assert.notEqual(withQuotes([], typed), typed);
+    assert.deepEqual(splitQuotes(withQuotes([], typed)), { quotes: [], text: typed });
+    assert.deepEqual(splitQuotes(withQuotes([mine], typed)), { quotes: [mine], text: typed });
+    assert.equal(plainQuotes(withQuotes([], typed)), typed);
+  }
+  const answer = "<reply>\nhello\n</reply>\nrest";
+  assert.deepEqual(splitQuotes(withQuotes([mine], answer)), { quotes: [mine], text: answer });
+  assert.deepEqual(splitQuotes(withQuotes([agent], answer)), { quotes: [agent], text: answer });
+  // Nothing of ours in front of it: sent as typed.
+  assert.equal(withQuotes([], answer), answer);
+  assert.equal(withQuotes([], "&lt;quote> is how it is written"), "&lt;quote> is how it is written");
+});
+
 test("copied, a passage is a markdown quote", () => {
   assert.equal(plainQuotes(withQuotes([agent, mine], "Then ship it.")), "> The build fails.\n> \n> The test is flaky.\n\nFix it.\n\n> Ship on Friday\n\nThen ship it.");
 });

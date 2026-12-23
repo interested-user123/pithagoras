@@ -26,6 +26,9 @@ const label = (tag: string) => CONTEXT_BLOCKS.find((b) => b.tag === tag)!.label;
 const LEADING = new RegExp(`^<(${TAGS})(?:\\s[^>]*)?>([\\s\\S]*?)</\\1>\\s*`);
 const CLOSING = new RegExp(`</(${TAGS})>$`);
 
+/** Whether somebody else wrote the message, on a channel: the portal says who in front of it. */
+export const fromSomebodyElse = (blocks: readonly { label: string }[]): boolean => blocks.some((b) => b.label === "Speaker");
+
 /**
  * The person's words, and the blocks the portal wrapped around them.
  *

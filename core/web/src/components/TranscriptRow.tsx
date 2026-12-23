@@ -5,7 +5,7 @@ import { api } from "../api";
 import { copyText } from "../clipboard";
 import { sentPictureId } from "../chat-pictures";
 import { splitFences, splitInlineCode } from "../code-fences";
-import { splitContext } from "../context-blocks";
+import { fromSomebodyElse, splitContext } from "../context-blocks";
 import { msg, t, tp, useLanguage } from "../i18n";
 import { plainQuotes, saysSomething, splitQuotes, withQuotes, type Quote } from "../quotes";
 import { ToolView } from "../extensions/ToolView";
@@ -91,7 +91,7 @@ const SIGNS: Record<string, string> = {
 function SaidText({ text }: { text: string }) {
   const parts = useMemo(() => splitFences(text), [text]);
   return (
-    <div className="space-y-2 [overflow-wrap:anywhere]">
+    <div data-words="" className="space-y-2 [overflow-wrap:anywhere]">
       {parts.map((part, i) =>
         part.code ? (
           <div key={i} className="md">
@@ -114,7 +114,7 @@ function SaidText({ text }: { text: string }) {
  */
 function SaidMessage({ message, other }: { message: string; other: boolean }) {
   const { quotes, text } = useMemo(() => splitQuotes(message), [message]);
-  if (other || !quotes.length) return <SaidText text={message} />;
+  if (other || !quotes.length) return <SaidText text={other ? message : text} />;
   return (
     <div className="space-y-2">
       {quotes.map((quote, i) => (
@@ -223,7 +223,9 @@ export const TranscriptRow = memo(function TranscriptRow({
   if (item.kind === "question") return item.state === "open" ? null : <QuestionRecord item={item} enter={enter} />;
   if (item.kind === "user") {
     const { text, blocks } = context!;
-    const other = blocks.some((b) => b.label === "Speaker");
+    const other = fromSomebodyElse(blocks);
+    // Sent again it goes without the line that says who wrote it, and what they typed as a passage must stay typed words.
+    const resent = other ? withQuotes([], text) : text;
     // Nothing but framing: the portal spoke, not a person. Drawing it as
     // a message bubble with no message in it reads as something broken.
     if (!text && !item.images) {
@@ -240,6 +242,7 @@ export const TranscriptRow = memo(function TranscriptRow({
         <div data-key={item.id} className="flex justify-end">
           <MessageEditor
             initial={text}
+            other={other}
             hasImages={!!item.images}
             onCancel={act.cancelEdit}
             onSave={(next) => act.saveEdit(item.seq, next)}
@@ -292,7 +295,7 @@ export const TranscriptRow = memo(function TranscriptRow({
               </>
             )}
             {!waits && (
-              <MessageAction label={t("Send again as a new message")} onClick={() => act.again(item, text)}>
+              <MessageAction label={t("Send again as a new message")} onClick={() => act.again(item, resent)}>
                 <LuRotateCw className="h-3 w-3" />
               </MessageAction>
             )}
@@ -355,14 +358,14 @@ export const TranscriptRow = memo(function TranscriptRow({
                   : t("Retry — drops the reply and sends this message again")
               }
               disabled={running}
-              onClick={() => act.retry(item.seq, text)}
+              onClick={() => act.retry(item.seq, resent)}
             >
               <LuRotateCw className="h-3 w-3" />
             </MessageAction>
           ) : (
             <MessageAction
               label={t("Send again as a new message")}
-              onClick={() => act.again(item, text)}
+              onClick={() => act.again(item, resent)}
             >
               <LuRotateCw className="h-3 w-3" />
             </MessageAction>
@@ -407,7 +410,7 @@ export const TranscriptRow = memo(function TranscriptRow({
     return (
       <div data-key={item.id} className={`group max-w-[90%]${enter}`}>
         {item.text && (
-          <div className="md text-sm leading-relaxed text-fg">
+          <div data-words="" className="md text-sm leading-relaxed text-fg">
             {/* Streamdown rather than plain markdown: a reply arrives a
                 token at a time, so half of it is briefly malformed —
                 an unclosed fence, a half-written link — and a strict
@@ -570,20 +573,25 @@ function MessageAction({
 /** A sent message, opened for rewriting in place. */
 function MessageEditor({
   initial,
+  other,
   hasImages,
   onSave,
   onCancel,
 }: {
   initial: string;
+  /** Somebody else wrote it: a passage they typed is edited as the words it is. */
+  other: boolean;
   /** The message went with pictures: they go again, so the words may be left out. */
   hasImages?: boolean;
   onSave: (text: string) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [{ quotes, text: value }, setEdited] = useState<{ quotes: readonly Quote[]; text: string }>(() => splitQuotes(initial));
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [was] = useState<{ quotes: readonly Quote[]; text: string }>(() => (other ? { quotes: [], text: initial } : splitQuotes(initial)));
+  const [{ quotes, text: value }, setEdited] = useState(was);
   const [saving, setSaving] = useState(false);
   const next = withQuotes(quotes, value.trim());
-  const changed = next !== initial.trim();
+  const changed = next !== withQuotes(was.quotes, was.text.trim());
   const empty = !value.trim() && !hasImages && !saysSomething(quotes);
 
   const save = async () => {
@@ -598,8 +606,9 @@ function MessageEditor({
 
   return (
     <div className="w-full max-w-[80%] rounded-2xl bg-accent/10 p-2 ring-1 ring-inset ring-accent/30">
-      <QuoteEditor quotes={quotes} onChange={(changed) => setEdited({ quotes: changed, text: value })} onEnter={() => void save()} onEscape={onCancel} />
+      <QuoteEditor quotes={quotes} onChange={(changed) => setEdited({ quotes: changed, text: value })} onEnter={() => void save()} onEscape={onCancel} onEmptied={() => box.current?.focus()} />
       <textarea
+        ref={box}
         autoFocus
         value={value}
         onChange={(e) => setEdited({ quotes, text: e.target.value })}

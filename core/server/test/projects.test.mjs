@@ -92,6 +92,14 @@ test('a chat is named after its first line, briefly, and never after a command',
   assert.equal(P.NEW_CHAT_TITLE, 'New chat');
 });
 
+test('a chat is not named after a passage its message answers', () => {
+  const quote = '<quote from="your message" ref="a2">\nThe build fails.\n</quote>';
+  const reply = '\n<reply>\nFix it.\n</reply>';
+  assert.equal(P.titleFrom(`${quote}${reply}\n${quote}\nThen ship it.`), 'Then ship it.');
+  assert.equal(P.titleFrom(`${quote}\n${quote}${reply}`), 'Fix it.');
+  assert.equal(P.titleFrom(`see ${quote}`), 'see <quote from="your message" ref="a2">');
+});
+
 test('a link in the root is not listed as a project, since every operation on it would refuse', () => {
   const r = root(); const outside = root();
   mkdirSync(path.join(r, 'real'));

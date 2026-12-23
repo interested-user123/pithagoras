@@ -269,13 +269,27 @@ export function deleteProjectFolder(root: string, name: string): void {
   removeFolderLater(resolveProject(root, name));
 }
 
+/** A passage of the conversation in front of a message, and what is said to it (see the page's quotes.ts). */
+const QUOTED = /^<quote from="[^"]*" ref="[^"]*">\n[\s\S]*?\n<\/quote>(?:\n<reply>\n([\s\S]*?)\n<\/reply>)?(?:\n|$)/;
+
+/** What the message says itself, without the passages it answers; with nothing else in it, what it says to the first. */
+function ownWords(message: string): string {
+  let rest = message;
+  let reply = "";
+  for (let m = QUOTED.exec(rest); m; m = QUOTED.exec(rest)) {
+    reply ||= m[1] ?? "";
+    rest = rest.slice(m[0].length);
+  }
+  return rest.trim() ? rest : reply;
+}
+
 /**
  * A chat's name from its first message: the first line, short, on one line.
  * Only used while a chat still has the placeholder name, so it never overwrites
  * one somebody chose.
  */
 export function titleFrom(message: string): string | undefined {
-  const line = message.split("\n").find((l) => l.trim())?.replace(/\s+/g, " ").trim();
+  const line = ownWords(message).split("\n").find((l) => l.trim())?.replace(/\s+/g, " ").trim();
   if (!line || line.startsWith("/")) return undefined;
   // By character, not UTF-16 unit: cutting an emoji in half leaves half of it.
   const chars = Array.from(line);

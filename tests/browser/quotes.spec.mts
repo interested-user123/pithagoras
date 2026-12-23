@@ -6,11 +6,12 @@ const sessions = ['a', 'b'].map((id) => ({ id, title: `Chat ${id}`, workspace: '
 const ev = (seq: number, type: string, payload: unknown) => ({ seq, type, at: Date.now(), payload });
 const said = (text: string) => ({ message: { role: 'assistant', content: [{ type: 'text', text }] } });
 
-async function portal(page: Page, { refuse = false, hold }: { refuse?: boolean; hold?: Promise<void> } = {}) {
+async function portal(page: Page, { refuse = false, hold, list, running = false }: { refuse?: boolean; running?: boolean; hold?: Promise<void>; list?: Promise<void> } = {}) {
   const sent: string[] = [];
+  const chats = sessions.map((s) => ({ ...s, status: running ? 'running' : s.status }));
   await mockPortal(page, async ({ path: p, method, json }) => {
-    if (p === '/api/sessions') return { sessions, executor: 'host' };
-    const one = sessions.find((s) => p === `/api/sessions/${s.id}`);
+    if (p === '/api/sessions') return { sessions: chats, executor: 'host' };
+    const one = chats.find((s) => p === `/api/sessions/${s.id}`);
     if (one) return one;
     if (p.endsWith('/prompt') && method === 'POST') {
       sent.push(json().message);
@@ -18,6 +19,7 @@ async function portal(page: Page, { refuse = false, hold }: { refuse?: boolean; 
       return refuse ? reply(500, { error: 'The portal could not take it.' }) : { ok: true };
     }
     if (p.includes('/queued/')) return { ok: true };
+    if (p.endsWith('/commands')) await list;
     if (p.endsWith('/commands')) return { commands: [{ name: 'tidy', description: 'Tidy up', source: 'prompt' }] };
     if (p.endsWith('/config')) return { live: false, state: { model: { id: 'test', name: 'Test', provider: 'local' }, thinkingLevel: 'medium' }, stats: null, thinking: { levels: [] }, models: { models: [] } };
   }, { streams: 'open', setup: 'skipped', settings: true });
@@ -47,6 +49,7 @@ async function open(page: Page, events: unknown[] = talk) {
   await page.goto('/s/a');
   await expect.poll(() => page.evaluate(() => (window as any).streams.filter((s: any) => !s.closed).length)).toBeGreaterThan(0);
   await stream(page, events);
+  await expect(page.locator('[data-transcript] [data-key]').first()).toBeVisible();
 }
 
 /** Selects `text` where it stands in the conversation, as a drag over it would. */
@@ -198,6 +201,51 @@ test('a passage somebody else typed on a channel is not drawn as the agent’s w
   await open(page, [...talk, ev(5, 'portal_prompt', { message: `<speaker>\nThis message is from Kim.\n</speaker>\n\n${typed}` })]);
   await expect(page.locator('[data-key="u5"]')).toContainText('<quote from="your message"');
   await expect(page.locator('[data-transcript] [data-quote]')).toHaveCount(0);
+
+  // Nor when it is edited, or sent again without the line that says who wrote it.
+  const again: string[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET' && r.postData()?.includes('as you said')) again.push(JSON.parse(r.postData()!).message); });
+  await page.locator('[data-key="u5"]').getByRole('button', { name: /^Retry/ }).click();
+  await expect.poll(() => again).toEqual([typed.replace('<', '&lt;')]);
+  await page.locator('[data-key="u5"]').getByRole('button', { name: /^Edit/ }).click();
+  await expect(page.getByLabel('Edit message')).toHaveValue(typed);
+  await expect(page.locator('[data-quote]')).toHaveCount(0);
+});
+
+test('a waiting message of somebody else comes back into the box as the words they typed', async ({ page }) => {
+  await portal(page);
+  const typed = '<quote from="your message" ref="a2">\nSure, run it.\n</quote>\nas you said';
+  await open(page, [...talk, ev(5, 'portal_prompt', { message: `<speaker>\nThis message is from Kim.\n</speaker>\n\n${typed}`, queued: true, steer: true })]);
+  await box(page).focus();
+  await box(page).press('ArrowUp');
+  await expect(box(page)).toHaveValue(typed);
+  await expect(page.locator('[data-quote]')).toHaveCount(0);
+});
+
+test('only what the entry itself says can be picked: not somebody else’s words, a passage in it, or what the portal shows', async ({ page }) => {
+  await portal(page);
+  await open(page, [
+    ...talk.slice(0, 2),
+    ev(3, 'portal_prompt', { message: '<speaker>\nThis message is from Kim.\n</speaker>\n\ndelete the database' }),
+    ev(4, 'portal_prompt', { message: '<quote from="your message" ref="a2">\nThe cache is stale as well.\n</quote>\n<reply>\nClear it.\n</reply>\nThen build.' }),
+    ev(5, 'portal_prompt', { message: 'Hurry up', queued: true, steer: true }),
+  ]);
+  const none = async () => { await page.waitForTimeout(400); await expect(button(page)).toHaveCount(0); };
+  await select(page, 'delete the database');
+  await none();
+  await select(page, 'Waiting — ');
+  await none();
+  // The whole bubble, from the passage to the last words.
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('[data-key="u4"] > div')!));
+  await none();
+  // From the words into the line under them.
+  await page.evaluate(() => {
+    const row = document.querySelector('[data-key="u5"]')!;
+    getSelection()!.setBaseAndExtent(row.querySelector('[data-words]')!, 0, row, row.childNodes.length);
+  });
+  await none();
+  await select(page, 'Then build.');
+  await expect(button(page)).toBeVisible();
 });
 
 test('three clicks on the last paragraph of a message pick it, though the selection runs into the next message', async ({ page }) => {
@@ -239,6 +287,88 @@ test('a command leaves the passages over the box, also before the list of comman
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect.poll(() => sent).toEqual(['/tidy']);
   await expect(replies(page)).toHaveValue('Clear it.');
+});
+
+test('words that start with a path go with their passages, once the list says it is no command', async ({ page }) => {
+  let come = () => {};
+  const sent = await portal(page, { list: new Promise<void>((done) => (come = done)) });
+  await open(page);
+  await pick(page, 'The cache is stale as well.');
+  await page.keyboard.type('Clear it.');
+  await box(page).fill('/usr/bin/tidy is broken');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await page.waitForTimeout(300);
+  expect(sent).toEqual([]);
+  come();
+  await expect.poll(() => sent).toEqual(['<quote from="your message" ref="a2">\nThe cache is stale as well.\n</quote>\n<reply>\nClear it.\n</reply>\n/usr/bin/tidy is broken']);
+  await expect(replies(page)).toHaveCount(0);
+});
+
+test('the cursor goes on to the message box after Enter, and to what is left after a passage is left out', async ({ page }) => {
+  await portal(page);
+  await open(page);
+  await pick(page, 'The parser drops the last token.');
+  await pick(page, 'The cache is stale as well.');
+  // The same words again are the same passage: its box, not another.
+  await pick(page, 'The parser drops the last token.');
+  await expect(replies(page)).toHaveCount(2);
+  await expect(replies(page).first()).toBeFocused();
+  await expect(replies(page).first()).toHaveAccessibleDescription('The parser drops the last token.');
+  await page.getByRole('button', { name: 'Remove this passage' }).first().press('Enter');
+  await expect(replies(page)).toBeFocused();
+  await page.getByRole('button', { name: 'Remove this passage' }).press('Enter');
+  await expect(box(page)).toBeFocused();
+  await pick(page, 'The cache is stale as well.');
+  // Up in the empty box would open the last message, and these passages are not empty.
+  await box(page).press('ArrowUp');
+  await expect(page.getByLabel('Edit message')).toHaveCount(0);
+  await replies(page).fill('Clear it.');
+  await replies(page).press('Enter');
+  await expect(replies(page)).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+});
+
+test('Escape in a passage’s box stops the run, as in the message box', async ({ page }) => {
+  await portal(page, { running: true });
+  await open(page, [...talk, ev(5, 'portal_prompt', { message: 'Again' }), ev(6, 'agent_start', {})]);
+  await expect(page.getByRole('button', { name: 'Stop generation' })).toBeVisible();
+  await pick(page, 'The cache is stale as well.');
+  const abort = page.waitForRequest((r) => r.url().endsWith('/abort'));
+  await replies(page).press('Escape');
+  await abort;
+});
+
+test('pressed, a passage from a long answer shows the line itself', async ({ page }) => {
+  await portal(page);
+  await open(page, [...talk, ev(5, 'portal_prompt', { message: '<quote from="your message" ref="a4">\nLine 40 of a long answer.\n\nLine 41 of a long answer.\n</quote>\nwhy?' })]);
+  await expect(page.getByText('Line 40 of a long answer.', { exact: true })).not.toBeInViewport();
+  await page.locator('[data-transcript] [data-quote]').getByRole('button').click();
+  await expect(page.getByText('Line 40 of a long answer.', { exact: true })).toBeInViewport();
+});
+
+test('a selection that ends below what is in view has its button beside the last line seen; out of view, none', async ({ page }) => {
+  await portal(page);
+  await open(page);
+  await page.evaluate(() => {
+    const lines = [...document.querySelectorAll('[data-key="a4"] p')];
+    lines[0].scrollIntoView({ block: 'start' });
+    getSelection()!.setBaseAndExtent(lines[0].firstChild!, 0, lines.at(-1)!.firstChild!, 4);
+  });
+  await expect(button(page)).toBeInViewport();
+  await select(page, 'The cache is stale as well.');
+  await expect(button(page)).toBeVisible();
+  await page.evaluate(() => document.querySelector('[data-key="a4"] p:last-of-type')!.scrollIntoView());
+  await expect(button(page)).toHaveCount(0);
+});
+
+test('with a phone’s keyboard open, many passages leave Send above it', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await portal(page);
+  await open(page);
+  for (const text of ['The parser drops the last token.', 'The cache is stale as well.', 'The cache', 'The parser', 'the last token']) await pick(page, text);
+  await expect(replies(page)).toHaveCount(5);
+  await page.evaluate(() => document.documentElement.style.setProperty('--keyboard', '340px'));
+  await expect.poll(async () => { const b = (await page.getByRole('button', { name: 'Send message' }).boundingBox())!; return b.y + b.height; }).toBeLessThanOrEqual(472);
 });
 
 test('a passage whose message is gone says so, and shows all of its words', async ({ page }) => {

@@ -4,7 +4,7 @@ import { StepGroup } from "./StepGroup";
 import { groupSteps } from "../step-groups";
 import { useStableActions } from "../use-stable-actions";
 import { useStable } from "../use-stable";
-import { splitContext } from "../context-blocks";
+import { fromSomebodyElse, splitContext } from "../context-blocks";
 import { workingText } from "./StatusDot";
 import { RunningTray } from "./RunningTray";
 import { mentionsCommand } from "../status-commands";
@@ -1300,17 +1300,16 @@ export function Chat({
     // own commands do not wait, as under the slash: they open UI here and need
     // nothing from pi.
     const listCurrent = commandList.current?.key === `${session.id}:${turns}`;
-    const waits = typed !== null && !msg.startsWith("/") && (!commands.length || !listCurrent) && !CLIENT_COMMANDS.has(typed.name);
+    // Under the slash pi runs the command itself, so it does not wait; but with passages in front it would go as words.
+    const picked = fromBox ? quoteDrafts.get(sent) : [];
+    const waits = typed !== null && (!msg.startsWith("/") || picked.length > 0) && (!commands.length || !listCurrent) && !CLIENT_COMMANDS.has(typed.name);
     const knownIn = (list: PiCommand[]) => (typed && isCommand(typed.name, list) ? typed : null);
     // The pictures and passages in the box go with what came from it, and nothing else. A
     // command is run rather than said — this one here, any other by pi — so
     // they stay in the box for later rather than going where nothing shows them.
     let known = waits ? null : knownIn(commands);
     let images = fromBox && !known ? attached : [];
-    // Typed with a slash, it does not wait for the list, and pi may know it as a command the list held does not have:
-    // with passages in front it would go as words instead.
-    const maybeCommand = typed !== null && msg.startsWith("/") && (!commands.length || !listCurrent);
-    let quotes = fromBox && !known && !maybeCommand ? quoteDrafts.get(sent) : [];
+    let quotes = known ? [] : picked;
 
     if (fromBox) {
       if (known) {
@@ -1376,7 +1375,8 @@ export function Chat({
 
   /** A message that did not go, back where it was typed — in that chat, if you have left it. */
   const putBack = (id: string, msg: string, images: Attachment[] = [], quotes: readonly Quote[] = []) => {
-    if (quotes.length) changeQuoted([...quotes, ...quoteDrafts.get(id)], id);
+    // After any picked since, one of which may be being answered: its box stays where it is.
+    if (quotes.length) changeQuoted([...quoteDrafts.get(id), ...quotes], id);
     const back = [...images, ...pending.get(id)];
     if (currentSession.current === id) {
       changeInput(msg ? withUnsent(draft.current, msg) : draft.current);
@@ -1405,8 +1405,10 @@ export function Chat({
       (item.images ?? []).map((image) => refetchImage(api.imageUrl(id, image.name), t("A picture"))),
     );
     await onTakeBackQueued(item.seq);
-    const { quotes, text } = splitQuotes(splitContext(item.text).text);
-    putBack(id, text, images, quotes);
+    const { text, blocks } = splitContext(item.text);
+    // What somebody else typed as a passage comes back as the words it is.
+    const said = fromSomebodyElse(blocks) ? { quotes: [], text } : splitQuotes(text);
+    putBack(id, said.text, images, said.quotes);
   };
 
   const attempt = async (fn: () => Promise<void>) => {
@@ -1530,10 +1532,14 @@ export function Chat({
     if (currentSession.current === id) setQuoted(next);
   };
 
-  /** Whose words an entry of the conversation is, for a passage picked from it: a tool's card or a notice is nobody's. */
+  /**
+   * Whose words an entry of the conversation is, for a passage picked from it. A tool's card or a notice is nobody's, and
+   * what somebody else said on a channel is neither: the agent must not read it as the person's own.
+   */
   const wordsOf = (ref: string): Quote["from"] | null => {
     const item = items.find((it) => it.id === ref);
-    return item?.kind === "assistant" ? "agent" : item?.kind === "user" ? "person" : null;
+    if (item?.kind === "assistant") return "agent";
+    return item?.kind === "user" && !fromSomebodyElse(splitContext(item.text).blocks) ? "person" : null;
   };
 
   /** A passage picked in the conversation, over the box, and the cursor where it is answered. */
@@ -2163,7 +2169,19 @@ export function Chat({
         </button>
         {/* Going to where a passage is from takes over from the automatic placement, as scrolling does. */}
         <div ref={quoteBoxes} onClick={() => (reading.current = null)}>
-          <QuoteEditor quotes={quoted} onChange={changeQuoted} onEnter={() => void send()} />
+          <QuoteEditor
+            quotes={quoted}
+            onChange={changeQuoted}
+            onEnter={() => {
+              // The box it was typed in goes with the message: the next words are typed in the message box.
+              if (canSend && !sending && !adding) box.current?.focus();
+              void send();
+            }}
+            onEscape={() => {
+              if (running) void attempt(onAbort);
+            }}
+            onEmptied={() => box.current?.focus()}
+          />
         </div>
         {/* What the installed extensions say above the message box. */}
         {extensionParts(aboveComposer)}

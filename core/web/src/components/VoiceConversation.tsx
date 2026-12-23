@@ -3,6 +3,7 @@ import { Markdown } from "./Markdown";
 import { api } from "../api";
 import type { Item } from "../transcript";
 import { t } from "../i18n";
+import { plainQuotes } from "../quotes";
 import { assistantText } from "../voice";
 
 /** How much of the conversation the window shows: enough to find what was just said. */
@@ -33,7 +34,7 @@ export function VoiceConversation({ sessionId, items }: { sessionId: string; ite
       {!list.length && <p className="voice-conversation-empty">{t("Nothing has been said yet.")}</p>}
       {list.map(item => item.kind === "user"
         ? <div key={item.id} className="voice-said is-user">
-            {item.text && <p>{item.text}</p>}
+            {item.text && <p>{plainQuotes(item.text)}</p>}
             {item.images?.length ? <div className="voice-said-pictures">{item.images.map(image => <img key={image.name} src={api.imageUrl(sessionId, image.name)} alt="" loading="lazy" />)}</div> : null}
           </div>
         : item.kind === "assistant"

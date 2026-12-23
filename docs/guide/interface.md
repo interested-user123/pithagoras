@@ -197,6 +197,7 @@ another `PORT`.
 Select words in one of the agent's messages, or in one of your own, and press **Reply** beside them. The passage
 waits over the message box with a box of its own for what you say to it. Pick as many as you like: they all go in one
 message, each with its reply, and what you type in the message box goes after them. Enter sends from any of the boxes.
+What somebody else wrote on a channel has no Reply button: the agent would read it as your words.
 
 In the sent message each passage is a card; press it to go back to where it is from. The passages picked are kept with
 the chat until you send them, as what you have typed is.
