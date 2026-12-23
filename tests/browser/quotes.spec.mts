@@ -377,3 +377,22 @@ test('a passage whose message is gone says so, and shows all of its words', asyn
   await page.locator('[data-transcript] [data-quote]').getByRole('button').click();
   await expect(page.locator('[data-transcript] [data-quote]')).toContainText('no longer in the conversation');
 });
+
+test('a picture pasted into a passage’s box goes with the message, beside the passage', async ({ page }) => {
+  const sent = await portal(page);
+  await open(page);
+  await pick(page, 'The cache is stale as well.');
+  await page.keyboard.type('Like this.');
+  await replies(page).evaluate((el) => {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([png], 'shot.png', { type: 'image/png' }));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  const request = page.waitForRequest((r) => r.url().endsWith('/prompt'));
+  await page.getByRole('button', { name: 'Send message' }).click();
+  expect((await request).postDataJSON().images).toHaveLength(1);
+  await expect.poll(() => sent).toEqual(['<quote from="your message" ref="a2">\nThe cache is stale as well.\n</quote>\n<reply>\nLike this.\n</reply>']);
+  await expect(page.getByRole('img', { name: 'shot.png' })).toHaveCount(0);
+});

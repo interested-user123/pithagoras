@@ -1584,6 +1584,17 @@ export function Chat({
     }
   };
 
+  /** Pasted into the message box, or the box of a passage. */
+  const pasteFiles = (e: React.ClipboardEvent) => {
+    // A screenshot, or "Copy image" in a browser. Where there is text as
+    // well — cells copied from a spreadsheet come with a picture of
+    // themselves — the text is what was meant.
+    const files = [...e.clipboardData.files];
+    if (!files.length || e.clipboardData.getData("text/plain")) return;
+    e.preventDefault();
+    void addFiles(files);
+  };
+
   /** Every change to the box goes through here, so that the draft is kept as it is typed. */
   const changeInput = (next: string) => {
     drafts.set(session.id, next);
@@ -2168,7 +2179,7 @@ export function Chat({
           <span className="h-1 w-12 rounded-full bg-fg/15 transition group-hover:bg-accent/60" />
         </button>
         {/* Going to where a passage is from takes over from the automatic placement, as scrolling does. */}
-        <div ref={quoteBoxes} onClick={() => (reading.current = null)}>
+        <div ref={quoteBoxes} onClick={() => (reading.current = null)} onPaste={pasteFiles}>
           <QuoteEditor
             quotes={quoted}
             onChange={changeQuoted}
@@ -2240,15 +2251,7 @@ export function Chat({
             caret.current = { start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd };
             drafts.moved(session.id);
           }}
-          onPaste={(e) => {
-            // A screenshot, or "Copy image" in a browser. Where there is text as
-            // well — cells copied from a spreadsheet come with a picture of
-            // themselves — the text is what was meant.
-            const files = [...e.clipboardData.files];
-            if (!files.length || e.clipboardData.getData("text/plain")) return;
-            e.preventDefault();
-            void addFiles(files);
-          }}
+          onPaste={pasteFiles}
           onKeyDown={(e) => {
             if (matches.length > 0 && !isComposing(e)) {
               const chosen = matches[Math.min(picked, matches.length - 1)];
